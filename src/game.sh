@@ -258,7 +258,24 @@ SPAZ=0; SPAZ_FRAMES=12; bomb=0; spaz_now=0; over=0   # spazz-out smart bomb
 declare -a RING_X=(8 7 4 0 -4 -7 -8 -7 -4 0 4 7) RING_Y=(0 4 7 8 7 4 0 -4 -7 -8 -7 -4)
 DEAD=0; DEAD_FRAMES=36; pend_over=0; gone=0; restart=0; BANNER=; BANNER_T=0; banner_clear=0; BCY=10
 INFO=0; FRAME_MS=0; RSS_MB=0
-set_over() { over=1; BANNER=" GAME OVER   R play again   Q quit "; BANNER_T=1000000; }
+# high score: one number per difficulty in .hiscore ("easy 1200" lines); only written in real play
+HISCORE=0; NEWHI=0; HIFILE=${HISCORE_FILE:-$ROOT/.hiscore}
+load_hiscore() {
+  local d n; HISCORE=0
+  [[ -r $HIFILE ]] || return 0
+  while read -r d n; do [[ $d == "$DIFF" && $n =~ ^[0-9]+$ ]] && HISCORE=$n; done < "$HIFILE"
+  return 0
+}
+save_hiscore() {
+  ((SCORE > HISCORE)) || return 0
+  HISCORE=$SCORE; NEWHI=1
+  [[ $MODE == play ]] || return 0
+  local d n out=''
+  [[ -r $HIFILE ]] && while read -r d n; do [[ $d == "$DIFF" || -z $d ]] || out+="$d $n"$'\n'; done < "$HIFILE"
+  printf '%s%s %d\n' "$out" "$DIFF" "$SCORE" > "$HIFILE" 2>/dev/null
+  return 0
+}
+set_over() { over=1; save_hiscore; BANNER=" GAME OVER   R play again   Q quit "; ((NEWHI)) && BANNER=" GAME OVER - NEW HIGH SCORE   R again   Q quit "; BANNER_T=1000000; }
 lose_life() {  # bite = the cat dies and reappears; anything else (a lost kitten) just costs a life
   local why=${1:-kitten}
   ((LIVES > 0)) && LIVES=$((LIVES - 1))
@@ -796,15 +813,15 @@ render() {
       elif ((alive == 0)); then printf -v hud ' ALL GONE %d  R again  Q quit' "$SCORE"
       else printf -v hud ' %s %d  L%d Z%d K%d S%d M:%s' "${dtag:0:3}" "$SCORE" "$LIVES" "$BOMBS" "$alive" "$RESCUED" "$snd"; fi
     elif ((W < 120)); then
-      if ((over)); then printf -v hud ' MEOWTRON  SCORE %d  GAME OVER - SAVED %d  R again  Q quit' "$SCORE" "$RESCUED"
+      if ((over)); then printf -v hud ' MEOWTRON  SCORE %d  BEST %d  GAME OVER - SAVED %d  R again  Q quit' "$SCORE" "$HISCORE" "$RESCUED"
       elif ((alive == 0)); then printf -v hud ' MEOWTRON  SCORE %d  ALL THE KITTENS ARE GONE  R again  Q quit' "$SCORE"
       else printf -v hud ' MEOWTRON [%s]  SCORE %d  LIVES %d  SPAZZ %d  KITTENS %d/%d  SAVED %d  M %s' "${DIFF^^}" "$SCORE" "$LIVES" "$BOMBS" "$alive" "$NK" "$RESCUED" "$snd"; fi
     elif ((over)); then
-      printf -v hud ' MEOWTRON   SCORE %6d   GAME OVER - SAVED %d kitten(s)   R play again   Q quit ' "$SCORE" "$RESCUED"
+      printf -v hud ' MEOWTRON   SCORE %6d   BEST %d   GAME OVER - SAVED %d kitten(s)   R play again   Q quit ' "$SCORE" "$HISCORE" "$RESCUED"
     elif ((alive == 0)); then
       printf -v hud ' MEOWTRON   SCORE %6d   ALL THE KITTENS ARE GONE...   R play again   Q quit ' "$SCORE"
     else
-      printf -v hud ' MEOWTRON [%s]  SCORE %6d  LIVES %d  SPAZZ %d  KITTENS %d/%d  SAVED %d  SPACE throw  X spazz  M sound %s  q quit' "${DIFF^^}" "$SCORE" "$LIVES" "$BOMBS" "$alive" "$NK" "$RESCUED" "$snd"
+      printf -v hud ' MEOWTRON [%s]  SCORE %6d  BEST %d  LIVES %d  SPAZZ %d  KITTENS %d/%d  SAVED %d  SPACE throw  X spazz  M sound %s  q quit' "${DIFF^^}" "$SCORE" "$HISCORE" "$LIVES" "$BOMBS" "$alive" "$NK" "$RESCUED" "$snd"
     fi
     hud=${hud:0:W}
     if ((INFO)); then
@@ -902,12 +919,12 @@ title_screen() {
       q|Q) quit=1; return ;;
     esac
   done
-  DIFFICULTY=${names[idx]}; apply_settings; write_setting difficulty "$DIFF"
+  DIFFICULTY=${names[idx]}; apply_settings; load_hiscore; write_setting difficulty "$DIFF"
   printf '\e[0m\e[2J'
 }
 
 # ---- main ----
-load_settings; apply_settings
+load_settings; apply_settings; load_hiscore
 TCOLS=; TROWS=
 if [[ $MODE == play ]]; then
   [[ -t 0 && -t 1 ]] || { echo "Run this in a real terminal." >&2; exit 1; }

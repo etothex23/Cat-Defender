@@ -14,7 +14,8 @@ A Defender-style shooter in Bash. You are a small orange tabby cat.
 - **Radar:** the strip along the top is the whole wrapping world. Orange square = you (the dim line shows where you are), pink = kitten, flashing red = a kitten being carried off, grey = mice, brown = rats, blue = pigeons, and the bright bracket is what your screen sees. Dots sit at the height of what they are. Turn it off with `radar = off` in `settings.conf`.
 - **Sound:** little chiptune effects (the WAVs in `sounds/`, made by `tools/make_sounds.py`) play through whatever player your machine has (macOS, Linux, Termux). Press M in the game or on the title screen, or set `sound = off` in `settings.conf`.
 - **Dying:** a bite blows the cat into sparks, then you reappear and stay safe for a moment. Out of lives (or kittens), press R to play again.
-- More to come.
+- **High score:** the HUD shows BEST for your difficulty; it is saved in `.hiscore` (not in git). Delete that file to reset.
+- More to come: waves of mice that get harder are next.
 
 ## Settings
 `settings.conf` is plain text: edit it in any editor. The title screen (left/right, Enter) picks **easy / medium / hard** and saves it there.
