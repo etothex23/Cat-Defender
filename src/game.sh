@@ -191,7 +191,7 @@ apply_settings() {
   cfgn max_rats 2;          MAXRATS=$CV
   cfgn rat_speed 1;         ((CV < 1)) && CV=1; RAT_SPEED=$CV
   cfgn rat_step 10;         ((CV < 2)) && CV=2; RAT_STEP=$CV
-  cfgn jump_height 14;      JUMP_H=$CV
+  cfgn jump_height 24;      JUMP_H=$CV
   d=${CFG[.radar]:-on}; d=${d,,}; RADAR=1; [[ $d == off || $d == 0 || $d == no ]] && RADAR=0
   d=${CFG[.sound]:-on}; d=${d,,}; SOUND=1; [[ $d == off || $d == 0 || $d == no ]] && SOUND=0
   d=${CFG[.info]:-off}; d=${d,,}; INFO=0; [[ $d == on || $d == 1 || $d == yes ]] && INFO=1
@@ -283,7 +283,8 @@ REPEAT_GAP=3    # frames: a key event after a longer gap counts as a fresh tap
 CRUISE=16       # above this speed, coasting slows down fast; below it, the cat drifts
 FRIC_FAST=13    # coasting above cruise: speed x 13/16 per frame
 FRIC_DRIFT=61   # drifting below cruise: speed x 61/64 per frame (a long slide)
-SINK=1          # gentle fall, 1/8 catxel per frame (about 2.5 catxels/s)
+SINK=1          # gentle fall: 1/8 catxel each time it sinks ...
+SINK_EVERY=3    # ... but only every 3rd frame (about 0.8 catxels/s), so the cat hangs in the air
 DRIFT_MIN=2     # resting drift speed in the direction you last flew (1/8 catxel/frame)
 declare -a WIND=(0 1 2 3 2 1 0 -1 -2 -3 -2 -1)   # breeze that sways the drift, one step per 1.5 s
 push_dir=0; push_left=0; moved=0; frozen=0; lastR=-99; lastL=-99
@@ -619,7 +620,7 @@ update() {
   ((vx < -MAXV)) && vx=$((-MAXV))
   [[ -n ${TRACEVX:-} ]] && echo "f=$frame vx=$vx" >&2
   px8=$((px8 + vx))
-  catY8=$((catY8 + SINK))                  # slow sink
+  ((frame % SINK_EVERY == 0)) && catY8=$((catY8 + SINK))   # very slow sink
   ((catY8 < TOP * 8)) && catY8=$((TOP * 8))
   ((catY8 > (GROUND - 8) * 8)) && catY8=$(((GROUND - 8) * 8))
   catY=$((catY8 >> 3))
