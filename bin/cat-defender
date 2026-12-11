@@ -1,6 +1,11 @@
 #!/bin/sh
 # Launcher: find a Bash >= 4 and run the game with it.
-DIR=$(cd "$(dirname "$0")/.." && pwd)
+SELF=$0
+while [ -L "$SELF" ]; do   # follow symlinks (installed launcher is a link)
+  L=$(readlink "$SELF")
+  case $L in /*) SELF=$L ;; *) SELF=$(dirname "$SELF")/$L ;; esac
+done
+DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 for b in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/env; do
   [ "$b" = /usr/bin/env ] && b=$(command -v bash)
   [ -x "$b" ] || continue
