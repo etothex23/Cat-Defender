@@ -135,6 +135,31 @@ sfx() {  # name [volume 0-1, afplay only]
     ffplay)  { ffplay -nodisp -autoexit -loglevel quiet "$f" >/dev/null 2>&1 & } 2>/dev/null ;;
   esac
 }
+# Background music: sounds/music.wav looped by a small watcher process (blocking players only).
+MUSIC_PID=; MUSIC=1
+music_start() {
+  local f=$ROOT/sounds/music.wav
+  [[ $MODE == play && $MUSIC == 1 && -z $MUSIC_PID && -r $f ]] || return 0
+  local -a cmd
+  case $SFX_PLAYER in
+    afplay) cmd=(afplay -v 0.3) ;;
+    paplay) cmd=(paplay --volume=22000) ;;
+    aplay)  cmd=(aplay -q) ;;
+    play-audio) cmd=(play-audio) ;;
+    mpv)    cmd=(mpv --really-quiet --no-video --volume=40) ;;
+    ffplay) cmd=(ffplay -nodisp -autoexit -loglevel quiet -volume 40) ;;
+    *) return 0 ;;
+  esac
+  ( c=; trap 'kill $c 2>/dev/null; exit 0' TERM
+    while :; do "${cmd[@]}" "$f" >/dev/null 2>&1 & c=$!; wait $c || sleep 1; done ) >/dev/null 2>&1 &
+  MUSIC_PID=$!
+  disown $MUSIC_PID 2>/dev/null
+}
+music_stop() {
+  [[ -n $MUSIC_PID ]] && kill "$MUSIC_PID" 2>/dev/null
+  MUSIC_PID=
+  return 0
+}
 sfx_for() {
   case $1 in
     "throw") sfx throw 0.35 ;;
@@ -194,6 +219,7 @@ apply_settings() {
   cfgn jump_height 24;      JUMP_H=$CV
   d=${CFG[.radar]:-on}; d=${d,,}; RADAR=1; [[ $d == off || $d == 0 || $d == no ]] && RADAR=0
   d=${CFG[.sound]:-on}; d=${d,,}; SOUND=1; [[ $d == off || $d == 0 || $d == no ]] && SOUND=0
+  d=${CFG[.music]:-on}; d=${d,,}; MUSIC=1; [[ $d == off || $d == 0 || $d == no ]] && MUSIC=0
   d=${CFG[.info]:-off}; d=${d,,}; INFO=0; [[ $d == on || $d == 1 || $d == yes ]] && INFO=1
   ((SPAWN_EVERY < 1)) && SPAWN_EVERY=1; ((BIRD_EVERY < 1)) && BIRD_EVERY=1; ((RAT_EVERY < 1)) && RAT_EVERY=1
   PATS=()
@@ -275,7 +301,7 @@ save_hiscore() {
   printf '%s%s %d\n' "$out" "$DIFF" "$SCORE" > "$HIFILE" 2>/dev/null
   return 0
 }
-set_over() { over=1; save_hiscore; BANNER=" GAME OVER   R play again   Q quit "; ((NEWHI)) && BANNER=" GAME OVER - NEW HIGH SCORE   R again   Q quit "; BANNER_T=1000000; }
+set_over() { over=1; music_stop; save_hiscore; BANNER=" GAME OVER   R play again   Q quit "; ((NEWHI)) && BANNER=" GAME OVER - NEW HIGH SCORE   R again   Q quit "; BANNER_T=1000000; }
 lose_life() {  # bite = the cat dies and reappears; anything else (a lost kitten) just costs a life
   local why=${1:-kitten}
   ((LIVES > 0)) && LIVES=$((LIVES - 1))
@@ -436,7 +462,7 @@ handle_key() {
     x|X|b|B) bomb=1 ;;
     r|R) ((over)) && restart=1 ;;
     i|I) INFO=$((1 - INFO)) ;;
-    m|M) SOUND=$((1 - SOUND)); write_setting sound "$( ((SOUND)) && echo on || echo off )"; ((SOUND)) && sfx Pop ;;
+    m|M) SOUND=$((1 - SOUND)); write_setting sound "$( ((SOUND)) && echo on || echo off )"; if ((SOUND)); then sfx pop; ((over)) || music_start; else music_stop; fi ;;
     q|Q) quit=1 ;;
   esac
 }
@@ -533,6 +559,7 @@ update_mice() {
   for ((i = 0; i < ${#MX[@]}; i++)); do
     x=${MX[i]}; y=${MY[i]}; s=${MS[i]}; k=${MK[i]}; alive=1
     top=$y; ((s == 1)) && top=$((y - 5))      # the balloon counts as part of the mouse
+    if ((s == 1 && KS[k] == 4)); then SCORE=$((SCORE + 150)); ev "mouse robbed"; continue; fi   # the cat snatched its kitten
     if ((spaz_now)); then                      # spazz-out: pops every mouse on screen
       sx=$(( ((x - (cam8 >> 3)) % WW + WW) % WW )); ((sx > WW - 20)) && sx=$((sx - WW))
       if ((sx >= -12 && sx < W)); then
@@ -580,6 +607,14 @@ update_kittens() {
     fi
   fi
   for ((i = 0; i < NK; i++)); do
+    if ((KS[i] == 1 && CARRY < 0)); then       # a mouse is carrying it off: fly into it to snatch it away
+      wd $((KX[i] + 4)) $((cxw + 4)); adx=${WDV#-}
+      if ((adx < 10 && KY[i] - catY < 8 && catY - KY[i] < 8)); then
+        KS[i]=4; CARRY=$i; SCORE=$((SCORE + 500)); ev "kitten $i caught"
+        KX[i]=$((cxw + 1)); KY[i]=$((catY + 5))
+      fi
+      continue
+    fi
     ((KS[i] == 2)) || continue
     step=$((1 + KV[i] / 6)); ((step > 3)) && step=3
     KY[i]=$((KY[i] + step)); KV[i]=$((KV[i] + 1))
@@ -876,6 +911,7 @@ setup_tty() {
   printf '\e[?1049h\e[?25l\e[?7l\e[2J'
 }
 cleanup() {
+  music_stop
   [[ $MODE == play ]] && printf '\e[0m\e[?7h\e[?25h\e[?1049l' && stty "$STTY_ORIG" 2>/dev/null
   [[ -n ${TMPD:-} ]] && rm -rf "$TMPD"
 }
@@ -884,7 +920,7 @@ do_restart() {  # play again from scratch: hand the terminal back, then start a 
   [[ $MODE == play ]] || { restart=0; return 0; }
   printf '\e[0m\e[?7h\e[?25h\e[?1049l'; stty "$STTY_ORIG" 2>/dev/null
   [[ -n ${TMPD:-} ]] && rm -rf "$TMPD"
-  trap - EXIT
+  music_stop; trap - EXIT
   exec "$BASH" "$ROOT/src/game.sh" --again
 }
 
@@ -939,7 +975,7 @@ if [[ $MODE == play ]]; then
   setup_tty
   ((SKIP_TITLE)) || title_screen
   ((quit)) && exit 0
-  ((SOUND)) && sfx_detect
+  ((SOUND)) && { sfx_detect; music_start; }
   TMPD=$(mktemp -d); mkfifo "$TMPD/f"; exec {sfd}<>"$TMPD/f"
 fi
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Meowtron installer: checks for Bash 4+, copies the game, links a launcher.
+# Meowtron installer (desktop; on Android/Termux use install-termux.sh): checks for Bash 4+, copies the game, links a launcher.
 set -e
 SRC=$(cd "$(dirname "$0")" && pwd)
 PREFIX=${PREFIX:-$HOME/.local}
@@ -24,6 +24,7 @@ fi
 
 mkdir -p "$APP" "$PREFIX/bin"
 cp -R "$SRC/bin" "$SRC/src" "$SRC/sprites" "$APP/"
+mkdir -p "$APP/sounds"; cp "$SRC"/sounds/*.wav "$APP/sounds/"   # sound effects + music (not alt/)
 [ -e "$APP/settings.conf" ] || cp "$SRC/settings.conf" "$APP/settings.conf"   # keep your edits on re-install
 ln -sf "$APP/bin/cat-defender" "$PREFIX/bin/cat-defender"
 ln -sf "$APP/bin/cat-defender" "$PREFIX/bin/meowtron"

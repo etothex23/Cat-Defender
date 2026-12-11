@@ -122,4 +122,27 @@ for name, (a, b) in sounds.items():
         save(name, a)
         if b is not None: save(name + '_b', b, 'alt')
 for name, smp in MEOWS.items(): save(name, smp, 'alt', normalise=True)
+
+# ---- background music: a calm night-time loop (Am F C G), 11 kHz so it stays small ----
+def make_music():
+    global SR
+    keep, SR = SR, 11025
+    hz = lambda m: 440.0 * 2 ** ((m - 69) / 12)
+    chords = [(45, (57, 60, 64)), (41, (53, 57, 60)), (48, (55, 60, 64)), (43, (55, 59, 62))]   # (bass, triad)
+    beat = 0.5; bar = beat * 4
+    n = int(SR * bar * len(chords)); buf = [0.0] * n
+    def put(smp, at):
+        o = int(SR * at)
+        for i, v in enumerate(smp):
+            buf[(o + i) % n] += v          # wraps, so the loop is seamless
+    for ci, (bass, tri) in enumerate(chords):
+        t0 = ci * bar
+        put(note(hz(bass), hz(bass), bar, 'tri', 0.30, decay=1.2, attack=0.05), t0)
+        for m in tri: put(note(hz(m), hz(m), bar, 'sine', 0.07, decay=0.6, attack=0.4, vib=0.004), t0)
+        arp = [tri[0], tri[1], tri[2], tri[1] + 12, tri[2], tri[1], tri[0] + 12, tri[1]]
+        for k, m in enumerate(arp):
+            put(note(hz(m + 12), hz(m + 12), beat / 2, 'square', 0.06, 0.25, 6), t0 + k * beat / 2)
+    save('music', buf, normalise=False)
+    SR = keep
+make_music()
 print('wrote sounds to', os.path.normpath(OUT))

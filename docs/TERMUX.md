@@ -8,7 +8,7 @@ compact HUD, a shorter radar and a narrower view, and run 2-3x faster (Bash is t
 1. Install Termux (F-Droid build recommended). Then, in Termux:
    `pkg update && pkg install bash git`   (Termux's bash is already 5.x)
 2. Get the folder onto the phone: `git clone` it, or copy it over (Syncthing, `termux-setup-storage` + a file copy, scp).
-3. `cd Cat-Defender && ./bin/meowtron`
+3. `cd Cat-Defender && ./install-termux.sh`, then run `meowtron`. This is the minimal install (about 0.5 MB: game, sprites and sounds only; radar off, easy difficulty to start). Or skip installing and run `./bin/meowtron` from the folder.
 
 ## Size
 - Portrait is roughly 45-55 columns, which works (compact mode). Landscape has more columns but few rows; pinch to zoom out.
@@ -31,7 +31,7 @@ compact HUD, a shorter radar and a narrower view, and run 2-3x faster (Bash is t
 The sounds are the WAV files in `sounds/`. The game plays them with the first of these it finds:
 `afplay` (macOS), `paplay`/`aplay` (Linux), `play-audio` (Termux), `termux-media-player` (Termux:API), `mpv`, `ffplay`.
 In Termux install one: `pkg install play-audio`. Then raise the phone's **media** volume. If none is found you only get the terminal bell on big moments.
-`sound = off` in settings.conf (or the M key) mutes everything. `python3 tools/make_sounds.py` regenerates the files; alternates are in `sounds/alt/`.
+The background music loops through `play-audio` too (`music = off` mutes just it). `sound = off` in settings.conf (or the M key) mutes everything. `python3 tools/make_sounds.py` regenerates the files; alternates are in `sounds/alt/`.
 
 ## Dying, restarting and memory
 - You die in a burst of sparks, the world freezes for about a second, then you reappear mid-screen, safe for 3 seconds, with nearby pigeons and rats cleared.
