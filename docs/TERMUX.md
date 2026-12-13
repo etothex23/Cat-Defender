@@ -12,8 +12,8 @@ compact HUD, a shorter radar and a narrower view, and run 2-3x faster (Bash is t
 
 ## Size
 - Portrait is roughly 45-55 columns, which works (compact mode). Landscape has more columns but few rows; pinch to zoom out.
-- Run `tools/termcheck.sh` to see what you have. The game says so and exits if it is under 40x18.
-- Rotating or showing the keyboard changes the size: restart the game after you do.
+- Run `tools/termcheck.sh` to see what you have. At startup the game says so and exits if it is under 40x18.
+- Rotating, or showing the keyboard, changes the size: the game refits itself and carries on (if it gets smaller than 40x18 it waits for more room).
 - Force a size with `screen = 60x24` in settings.conf.
 
 ## Controls

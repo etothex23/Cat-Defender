@@ -822,12 +822,12 @@ compose() {
 }
 
 # ---- terminal output: only changed cells, only rows that can change ----
-ORIGX=1; ORIGY=1
+ORIGX=1; ORIGY=1; FULL=1; RESIZED=0   # FULL = paint every row next time
 render() {
   local out='' cy cx i top bot ci last=-9 cur_t=-1 cur_b=-1 alive=0 hud
   for ((cy = 1; cy < CH; cy++)); do
     # sky rows are static unless a sprite is (or just was) on them; rows 20+ hold the street
-    if ((frame > 0 && cy < GROUND / 2 && !rd[cy] && !prd[cy])); then continue; fi
+    if ((!FULL && cy < GROUND / 2 && !rd[cy] && !prd[cy])); then continue; fi
     for ((cx = 0; cx < W; cx++)); do
       i=$((2 * cy * W + cx)); top=${fb[i]}; bot=${fb[i + W]}
       ci=$((cy * W + cx))
@@ -839,11 +839,11 @@ render() {
     done
   done
   pfb=("${fb[@]}"); prd=("${rd[@]}")
-  if ((frame % 4 == 0)); then
+  if ((FULL || frame % 4 == 0)); then
     for ((i = 0; i < NK; i++)); do ((KS[i] != 3)) && ((alive++)); done
-    out+=$'\e['$ORIGY';'$ORIGX'H\e[0;97;48;5;236m'
+    out+=$'\e['$ORIGY';'$ORIGX$'H\e[0;97;48;5;236m'
     local snd=off dtag=${DIFF^^}; ((SOUND)) && snd=on
-    if ((W < 60)); then            # phone-sized
+    if ((W < 80)); then            # phone-sized
       if ((over)); then printf -v hud ' GAME OVER %d  R again  Q quit' "$SCORE"
       elif ((alive == 0)); then printf -v hud ' ALL GONE %d  R again  Q quit' "$SCORE"
       else printf -v hud ' %s %d  L%d Z%d K%d S%d M:%s' "${dtag:0:3}" "$SCORE" "$LIVES" "$BOMBS" "$alive" "$RESCUED" "$snd"; fi
@@ -868,13 +868,15 @@ render() {
     out+=$hud
   fi
   if ((banner_clear)); then                 # the banner is gone: repaint the row it covered
-    banner_clear=0; rd[BCY]=1
+    banner_clear=0; prd[BCY]=1              # prd (not rd, which compose resets) makes the next frame redraw it
     for ((i = 0; i < W; i++)); do pfb[2 * BCY * W + i]=-1; pfb[(2 * BCY + 1) * W + i]=-1; done
   fi
   if ((BANNER_T > 0)); then
-    out+=$'\e['$((BCY + ORIGY))';'$((ORIGX + (W - ${#BANNER}) / 2))'H\e[1;97;41m'$BANNER$'\e[0m'
+    ((${#BANNER} > W)) && BANNER=' R play again   Q quit '      # narrow phone: the HUD already says why
+    out+=$'\e['$((BCY + ORIGY))';'$((ORIGX + (W - ${#BANNER}) / 2))$'H\e[1;97;41m'$BANNER$'\e[0m'
     rd[BCY]=1
   fi
+  FULL=0
   printf '%s' "$out"
 }
 rss_mb() {  # resident memory of this game, in MB, into RSS_MB
@@ -894,7 +896,7 @@ fit_screen() {  # terminal-cols terminal-rows (empty when headless)
   ((w < 40)) && w=40; ((ch < 18)) && ch=18
   if [[ -n $cols ]] && ((cols < w || rows < ch)); then
     echo "Terminal is ${cols}x${rows}; Meowtron needs at least ${w}x${ch} (40x18 is the smallest). Enlarge the window or shrink the font." >&2
-    exit 1
+    return 1
   fi
   W=$w; CH=$ch; H=$((CH * 2)); GROUND=$((H - 6)); RAT_G=$((GROUND - 5))
   RDW=$((W - 4 < 80 ? W - 4 : 80)); RDX0=$(((W - RDW) / 2))
@@ -904,8 +906,45 @@ fit_screen() {  # terminal-cols terminal-rows (empty when headless)
   ((catY8 > (GROUND - 8) * 8)) && catY8=$(((GROUND - 8) * 8)); catY=$((catY8 >> 3))
 }
 
+term_size() {  # real terminal size into TCOLS TROWS. stty first: Termux has no tput unless ncurses-utils is installed.
+  local r c
+  read -r r c < <(stty size 2>/dev/null)
+  [[ $r =~ ^[1-9][0-9]*$ && $c =~ ^[1-9][0-9]*$ ]] || { c=$(tput cols 2>/dev/null); r=$(tput lines 2>/dev/null); }
+  [[ $r =~ ^[1-9][0-9]*$ && $c =~ ^[1-9][0-9]*$ ]] || return 1
+  TCOLS=$c; TROWS=$r
+}
+set_origin() {  # centre the game; the HUD is on row ORIGY (1 = top line), game row n on ORIGY + n
+  ORIGX=$(( (TCOLS - W) / 2 + 1 )); ORIGY=$(( (TROWS - CH) / 2 + 1 ))
+}
+reset_frame() {  # forget what is on screen, so the next render paints every cell
+  local i
+  pfb=(); for ((i = 0; i < W * H; i++)); do pfb[i]=-1; done
+  ZERO=(); for ((i = 0; i < CH; i++)); do ZERO[i]=0; done
+  rd=("${ZERO[@]}"); prd=("${ZERO[@]}"); FULL=1
+}
+relayout() {  # the terminal changed size (rotation, keyboard shown or hidden): refit and keep playing
+  local i k dy og=$GROUND oy=$catY8
+  RESIZED=0
+  while ! { term_size && fit_screen "$TCOLS" "$TROWS" 2>/dev/null; }; do   # too small: wait for more room
+    printf '\e[0m\e[2J\e[HToo small: %sx%s\r\nNeed 40x18. Q quits' "$TCOLS" "$TROWS"
+    IFS= read -rsn1 -t 0.3 k; [[ $k == [qQ] ]] && { quit=1; return; }
+  done
+  set_origin
+  dy=$((GROUND - og))                      # everything keeps its height above the street
+  catY8=$((oy + dy * 8)); ((catY8 < TOP * 8)) && catY8=$((TOP * 8)); catY=$((catY8 >> 3))
+  for ((i = 0; i < NK; i++)); do
+    KY[i]=$((KY[i] + dy)); KF[i]=$((KF[i] + dy)); ((KY[i] < TOP)) && KY[i]=$TOP
+  done
+  for ((i = 0; i < ${#MY[@]}; i++)); do MY[i]=$((MY[i] + dy)); ((MY[i] < TOP + 6)) && MY[i]=$((TOP + 6)); done
+  for ((i = 0; i < ${#BY[@]}; i++)); do BY[i]=$((BY[i] + dy)); ((BY[i] < TOP)) && BY[i]=$TOP; done
+  for ((i = 0; i < ${#SY[@]}; i++)); do SY[i]=$((SY[i] + dy)); done
+  cam8=$((px8 - (face > 0 ? W * 5 / 24 : W * 7 / 12) * 8))
+  sky=(); init_sky; RANDOM=$((${EPOCHREALTIME#*.} % 32768)); bake_radar; reset_frame
+  printf '\e[0m\e[2J'
+}
+
 setup_tty() {
-  ORIGX=$(( (TCOLS - W) / 2 + 1 )); ORIGY=$(( (TROWS - CH) / 2 ))
+  set_origin
   STTY_ORIG=$(stty -g)
   stty -echo -icanon
   printf '\e[?1049h\e[?25l\e[?7l\e[2J'
@@ -926,9 +965,11 @@ do_restart() {  # play again from scratch: hand the terminal back, then start a 
 
 # ---- title / settings page: pick a difficulty ----
 title_screen() {
-  local b=$(( (CH - 18) / 2 )) names=(easy medium hard) blurb=("5 lives, slow rats, few pests" "3 lives, the way it was meant" "2 lives, fast rats, lots of pests") idx=1 i k r row col out opt
+  local b names=(easy medium hard) blurb=("5 lives, slow rats, few pests" "3 lives, the way it was meant" "2 lives, fast rats, lots of pests") idx=1 i k r row col out opt
   for i in 0 1 2; do [[ ${names[i]} == "$DIFF" ]] && idx=$i; done
   while :; do
+    ((RESIZED)) && { relayout; ((quit)) && return; }
+    b=$(( (CH - 18) / 2 ))
     out=$'\e[0m\e[2J'
     at() { local t=${3:0:W}; out+=$'\e['$((ORIGY + b + $1))';'$((ORIGX + (W - ${#t}) / 2))'H'$2$t$'\e[0m'; }
     at 0  $'\e[1;38;5;208m' "M E O W T R O N"
@@ -938,13 +979,16 @@ title_screen() {
     for i in 0 1 2; do
       if ((i == idx)); then opt+=$'\e[1;30;48;5;208m  '${names[i]^^}$'  \e[0m   '; else opt+=$'\e[38;5;245m  '${names[i]}$'  \e[0m   '; fi
     done
-    out+=$'\e['$((ORIGY + b + 8))';'$((ORIGX + (W - 28) / 2))'H'$opt
+    out+=$'\e['$((ORIGY + b + 8))';'$((ORIGX + (W - 32) / 2))'H'$opt
     at 10 $'\e[38;5;245m' "${blurb[idx]}"
     at 12 $'\e[38;5;252m' "M  sound: $( ((SOUND)) && echo ON || echo off )"
     at 14 $'\e[38;5;252m' "$( ((W < 50)) && echo "< > pick   ENTER play   Q quit" || echo "LEFT / RIGHT choose     ENTER play     Q quit" )"
     at 16 $'\e[38;5;240m' "$( ((W < 56)) || echo "rat patterns and every number live in settings.conf" )"
     printf '%s' "$out"
-    IFS= read -rsn1 k || { quit=1; return; }
+    until IFS= read -rsn1 -t 0.3 k; do        # wake up now and then to notice a resize
+      (($? > 128)) || { quit=1; return; }
+      ((RESIZED)) && continue 2
+    done
     if [[ $k == $'\e' ]]; then IFS= read -rsn2 -t 0.05 r; k+=$r; fi
     case $k in
       $'\e[C'|d|l) idx=$(( (idx + 1) % 3 )) ;;
@@ -964,15 +1008,14 @@ load_settings; apply_settings; load_hiscore
 TCOLS=; TROWS=
 if [[ $MODE == play ]]; then
   [[ -t 0 && -t 1 ]] || { echo "Run this in a real terminal." >&2; exit 1; }
-  TCOLS=$(tput cols); TROWS=$(tput lines)
+  term_size || { echo "Cannot read the terminal size (stty and tput both failed)." >&2; exit 1; }
 fi
-fit_screen "$TCOLS" "$TROWS"
+fit_screen "$TCOLS" "$TROWS" || exit 1
 init_sky; gen_world; gen_kittens
-pfb=(); for ((i = 0; i < W * H; i++)); do pfb[i]=-1; done
-rd=("${ZERO[@]}"); prd=("${ZERO[@]}")
+reset_frame
 
 if [[ $MODE == play ]]; then
-  setup_tty
+  setup_tty; trap "RESIZED=1" WINCH
   ((SKIP_TITLE)) || title_screen
   ((quit)) && exit 0
   ((SOUND)) && { sfx_detect; music_start; }
@@ -984,6 +1027,7 @@ t_start=${EPOCHREALTIME/./}
 while ((!quit)); do
   t0=${EPOCHREALTIME/./}
   pcatY=$catY
+  ((RESIZED)) && { relayout; ((quit)) && break; }
   if [[ $MODE == play ]]; then read_input; else sim_input; fi
   update
   compose
